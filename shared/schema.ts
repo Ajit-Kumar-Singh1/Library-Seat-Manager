@@ -37,6 +37,7 @@ export const libraries = pgTable("libraries", {
   isActive: boolean("is_active").notNull().default(true),
   subscriptionStartDate: date("subscription_start_date"),
   subscriptionEndDate: date("subscription_end_date"),
+  subscriptionWarningDays: integer("subscription_warning_days").notNull().default(7),
   createdOn: timestamp("created_on").defaultNow(),
   createdBy: varchar("created_by", { length: 100 }),
   modifiedOn: timestamp("modified_on").defaultNow(),

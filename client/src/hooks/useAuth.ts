@@ -14,6 +14,7 @@ interface AuthUser extends User {
     endDate: string | null;
     daysLeft: number | null;
     isActive: boolean;
+    warningDays: number;
   } | null;
 }
 

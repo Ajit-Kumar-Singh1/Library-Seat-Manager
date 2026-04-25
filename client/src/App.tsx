@@ -149,7 +149,7 @@ function AppContent() {
           {/* GLOBAL LIBRARY-SUBSCRIPTION WARNING BANNER */}
           {user?.librarySubscription &&
             user.librarySubscription.daysLeft !== null &&
-            user.librarySubscription.daysLeft <= 7 && (
+            user.librarySubscription.daysLeft <= (user.librarySubscription.warningDays ?? 7) && (
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm border-b ${
                   user.librarySubscription.daysLeft <= 3
@@ -307,6 +307,7 @@ interface LibraryRow {
   name: string;
   isActive: boolean;
   subscriptionEndDate: string | null;
+  subscriptionWarningDays: number | null;
 }
 
 function SuperAdminExpiryBanner({ enabled }: { enabled: boolean }) {
@@ -324,7 +325,8 @@ function SuperAdminExpiryBanner({ enabled }: { enabled: boolean }) {
     if (!lib.isActive || !lib.subscriptionEndDate) return false;
     const end = new Date(lib.subscriptionEndDate);
     const days = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    return days >= 0 && days <= 7;
+    const threshold = lib.subscriptionWarningDays ?? 7;
+    return days >= 0 && days <= threshold;
   });
 
   if (expiringSoon.length === 0) return null;

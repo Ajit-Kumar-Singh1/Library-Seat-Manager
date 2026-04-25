@@ -56,6 +56,7 @@ export default function ManageLibrarySubscriptions() {
     subscriptionStartDate: "",
     subscriptionEndDate: "",
     isActive: true,
+    subscriptionWarningDays: 7,
   });
 
   const { data: libraries, isLoading } = useQuery<Library[]>({
@@ -97,6 +98,7 @@ export default function ManageLibrarySubscriptions() {
       subscriptionStartDate: lib.subscriptionStartDate || "",
       subscriptionEndDate: lib.subscriptionEndDate || "",
       isActive: lib.isActive,
+      subscriptionWarningDays: lib.subscriptionWarningDays ?? 7,
     });
   };
 
@@ -206,6 +208,24 @@ export default function ManageLibrarySubscriptions() {
                 onChange={(e) => setForm({ ...form, subscriptionEndDate: e.target.value })}
                 data-testid="input-end-date"
               />
+            </div>
+            <div className="space-y-2">
+              <Label>Show warning before expiry (days)</Label>
+              <Input
+                type="number"
+                min="1"
+                value={form.subscriptionWarningDays}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    subscriptionWarningDays: Math.max(1, parseInt(e.target.value) || 1),
+                  })
+                }
+                data-testid="input-warning-days"
+              />
+              <p className="text-xs text-muted-foreground">
+                Library users will see an in-app warning starting this many days before the subscription expires.
+              </p>
             </div>
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div>

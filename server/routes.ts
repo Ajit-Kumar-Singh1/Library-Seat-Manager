@@ -212,7 +212,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // If the library went inactive or the subscription expired while the user
     // was logged in, kill the session immediately.
     let librarySubscription:
-      | { startDate: string | null; endDate: string | null; daysLeft: number | null; isActive: boolean }
+      | { startDate: string | null; endDate: string | null; daysLeft: number | null; isActive: boolean; warningDays: number }
       | null = null;
 
     if (user.role !== "super_admin" && user.libraryId) {
@@ -241,6 +241,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           endDate: library.subscriptionEndDate ?? null,
           daysLeft,
           isActive: library.isActive,
+          warningDays: library.subscriptionWarningDays ?? 7,
         };
       }
     }
@@ -309,11 +310,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/libraries/:id/subscription", requireSuperAdmin, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { subscriptionStartDate, subscriptionEndDate, isActive } = req.body || {};
+      const { subscriptionStartDate, subscriptionEndDate, isActive, subscriptionWarningDays } = req.body || {};
       const updates: any = { modifiedOn: new Date() };
       if (subscriptionStartDate !== undefined) updates.subscriptionStartDate = subscriptionStartDate || null;
       if (subscriptionEndDate !== undefined) updates.subscriptionEndDate = subscriptionEndDate || null;
       if (typeof isActive === "boolean") updates.isActive = isActive;
+      if (subscriptionWarningDays !== undefined) {
+        const n = parseInt(subscriptionWarningDays);
+        if (!Number.isFinite(n) || n < 1) {
+          return res.status(400).json({ message: "Warning days must be a positive integer" });
+        }
+        updates.subscriptionWarningDays = n;
+      }
 
       const updated = await storage.updateLibrary(id, updates);
       if (!updated) {
