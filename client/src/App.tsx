@@ -26,6 +26,7 @@ import ManageStudents from "@/pages/ManageStudents";
 import ManageSubscriptions from "@/pages/ManageSubscriptions";
 import SeatManagement from "@/pages/SeatManagement";
 import ActiveShifts from "@/pages/ActiveShifts";
+import ManageShifts from "@/pages/ManageShifts";
 import ExpenseTracker from "@/pages/ExpenseTracker";
 import RevenueTracker from "@/pages/RevenueTracker";
 import Reports from "@/pages/Reports";
@@ -265,6 +266,12 @@ function AppContent() {
                 path="/active-shifts"
                 component={() => (
                   <ActiveShifts libraryId={effectiveLibraryId} />
+                )}
+              />
+              <Route
+                path="/manage-shifts"
+                component={() => (
+                  <ManageShifts libraryId={effectiveLibraryId} />
                 )}
               />
               <Route

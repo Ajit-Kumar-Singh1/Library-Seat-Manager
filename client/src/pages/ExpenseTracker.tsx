@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -28,6 +28,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { Receipt, Plus, Loader2, IndianRupee, Calendar, Trash2, Lock } from "lucide-react";
@@ -69,6 +76,41 @@ export default function ExpenseTracker({ libraryId }: LibraryContextProps) {
     queryKey: ["/api/expenses", libraryId],
     enabled: !!libraryId,
   });
+
+  const [filterYear, setFilterYear] = useState<string>("all");
+  const [filterMonth, setFilterMonth] = useState<string>("all");
+
+  const availableYears = useMemo(() => {
+    if (!expenses) return [] as number[];
+    const years = new Set<number>();
+    expenses.forEach((e) => years.add(new Date(e.expenseDate).getFullYear()));
+    return Array.from(years).sort((a, b) => b - a);
+  }, [expenses]);
+
+  const months = [
+    { value: "all", label: "All Months" },
+    { value: "0", label: "January" }, { value: "1", label: "February" },
+    { value: "2", label: "March" }, { value: "3", label: "April" },
+    { value: "4", label: "May" }, { value: "5", label: "June" },
+    { value: "6", label: "July" }, { value: "7", label: "August" },
+    { value: "8", label: "September" }, { value: "9", label: "October" },
+    { value: "10", label: "November" }, { value: "11", label: "December" },
+  ];
+
+  const filteredExpenses = useMemo(() => {
+    if (!expenses) return [] as Expense[];
+    return expenses.filter((e) => {
+      const d = new Date(e.expenseDate);
+      if (filterYear !== "all" && d.getFullYear().toString() !== filterYear) return false;
+      if (filterMonth !== "all" && d.getMonth().toString() !== filterMonth) return false;
+      return true;
+    });
+  }, [expenses, filterYear, filterMonth]);
+
+  const filteredTotal = filteredExpenses.reduce(
+    (sum, exp) => sum + parseFloat(exp.amount),
+    0
+  );
 
   const createMutation = useMutation({
     mutationFn: async (data: ExpenseForm) => {
@@ -126,10 +168,6 @@ export default function ExpenseTracker({ libraryId }: LibraryContextProps) {
     createMutation.mutate(data);
   };
 
-  const totalExpenses = expenses?.reduce(
-    (sum, exp) => sum + parseFloat(exp.amount), 
-    0
-  ) || 0;
 
   if (!libraryId) {
     return (
@@ -158,14 +196,48 @@ export default function ExpenseTracker({ libraryId }: LibraryContextProps) {
           <CardContent className="p-4 flex items-center gap-3">
             <IndianRupee className="w-5 h-5 text-destructive" />
             <div>
-              <p className="text-xs text-muted-foreground">Total Expenses</p>
+              <p className="text-xs text-muted-foreground">
+                {filterYear === "all" && filterMonth === "all"
+                  ? "Total Expenses"
+                  : "Filtered Expenses"}
+              </p>
               <p className="text-xl font-semibold text-destructive">
-                {totalExpenses.toLocaleString()}
+                {filteredTotal.toLocaleString()}
               </p>
             </div>
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardContent className="p-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium text-muted-foreground">View:</span>
+          <Select value={filterYear} onValueChange={setFilterYear}>
+            <SelectTrigger className="w-[140px]" data-testid="select-expense-year">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Years</SelectItem>
+              {availableYears.map((y) => (
+                <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={filterMonth} onValueChange={setFilterMonth}>
+            <SelectTrigger className="w-[160px]" data-testid="select-expense-month">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {months.map((m) => (
+                <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Badge variant="outline" className="ml-auto">
+            {filteredExpenses.length} record{filteredExpenses.length === 1 ? "" : "s"}
+          </Badge>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card>
@@ -326,7 +398,7 @@ export default function ExpenseTracker({ libraryId }: LibraryContextProps) {
                     <Skeleton key={i} className="h-16 w-full" />
                   ))}
                 </div>
-              ) : !expenses || expenses.length === 0 ? (
+              ) : !filteredExpenses || filteredExpenses.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <Receipt className="w-12 h-12 mx-auto mb-3 opacity-50" />
                   <p>No expenses recorded yet</p>
@@ -345,7 +417,7 @@ export default function ExpenseTracker({ libraryId }: LibraryContextProps) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {expenses.map((expense, idx) => (
+                    {filteredExpenses.map((expense, idx) => (
                       <TableRow key={expense.id} data-testid={`expense-row-${expense.id}`}>
                         <TableCell className="font-medium text-muted-foreground">
                           {idx + 1}

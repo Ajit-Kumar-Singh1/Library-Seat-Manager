@@ -47,6 +47,9 @@ export interface IStorage {
   // Shift operations
   getShiftsByLibrary(libraryId: number): Promise<Shift[]>;
   createShift(shift: InsertShift): Promise<Shift>;
+  updateShift(id: number, data: Partial<InsertShift>): Promise<Shift | undefined>;
+  deleteShift(id: number): Promise<boolean>;
+  getShiftAllocationCount(shiftId: number): Promise<number>;
 
   // Seat operations
   getSeatsByLibrary(libraryId: number): Promise<Seat[]>;
@@ -214,6 +217,32 @@ export class DatabaseStorage implements IStorage {
   async createShift(shift: InsertShift): Promise<Shift> {
     const [created] = await db.insert(shifts).values(shift).returning();
     return created;
+  }
+
+  async updateShift(id: number, data: Partial<InsertShift>): Promise<Shift | undefined> {
+    const [updated] = await db
+      .update(shifts)
+      .set({ ...data, modifiedOn: new Date() })
+      .where(eq(shifts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteShift(id: number): Promise<boolean> {
+    const [updated] = await db
+      .update(shifts)
+      .set({ isActive: false, modifiedOn: new Date() })
+      .where(eq(shifts.id, id))
+      .returning();
+    return !!updated;
+  }
+
+  async getShiftAllocationCount(shiftId: number): Promise<number> {
+    const rows = await db
+      .select()
+      .from(seatAllocations)
+      .where(and(eq(seatAllocations.shiftId, shiftId), eq(seatAllocations.isActive, true), eq(seatAllocations.status, "occupied")));
+    return rows.length;
   }
 
   // Seat operations
@@ -773,20 +802,13 @@ export class DatabaseStorage implements IStorage {
     switch (reportKey) {
       case "active-inactive-students": {
         const statusFilter = filters?.status;
-        let query = db.select({
-          id: students.id,
-          studentId: students.studentId,
-          studentName: students.studentName,
-          mobileNo: students.mobileNo,
-          gender: students.gender,
-          status: students.status,
-          admissionDate: students.admissionDate,
-        })
-          .from(students)
-          .where(and(eq(students.libraryId, libraryId), eq(students.isActive, true)));
-        
+        const baseConds = [eq(students.libraryId, libraryId), eq(students.isActive, true)];
         if (statusFilter && statusFilter !== "all") {
-          return db.select({
+          baseConds.push(eq(students.status, statusFilter));
+        }
+
+        const studentRows = await db
+          .select({
             id: students.id,
             studentId: students.studentId,
             studentName: students.studentName,
@@ -794,11 +816,56 @@ export class DatabaseStorage implements IStorage {
             gender: students.gender,
             status: students.status,
             admissionDate: students.admissionDate,
+            studentNote: students.manualComments,
+            studentDescription: students.description,
           })
-            .from(students)
-            .where(and(eq(students.libraryId, libraryId), eq(students.isActive, true), eq(students.status, statusFilter)));
+          .from(students)
+          .where(and(...baseConds));
+
+        if (studentRows.length === 0) return [];
+
+        const studentIds = studentRows.map((s) => s.id);
+        const subs = await db
+          .select({
+            studentId: subscriptions.studentId,
+            paidAmount: subscriptions.paidAmount,
+            securityDeposit: subscriptions.securityDeposit,
+            manualComments: subscriptions.manualComments,
+            planEndDate: subscriptions.planEndDate,
+          })
+          .from(subscriptions)
+          .where(and(
+            eq(subscriptions.libraryId, libraryId),
+            inArray(subscriptions.studentId, studentIds),
+            eq(subscriptions.isActive, true),
+          ));
+
+        const latestByStudent = new Map<number, typeof subs[number]>();
+        for (const s of subs) {
+          const cur = latestByStudent.get(s.studentId);
+          if (!cur || (s.planEndDate && cur.planEndDate && s.planEndDate > cur.planEndDate)) {
+            latestByStudent.set(s.studentId, s);
+          }
         }
-        return query;
+
+        return studentRows.map((s) => {
+          const sub = latestByStudent.get(s.id);
+          const note = [sub?.manualComments, s.studentNote, s.studentDescription]
+            .filter((v) => v && String(v).trim() !== "")
+            .join(" | ");
+          return {
+            id: s.id,
+            studentId: s.studentId,
+            studentName: s.studentName,
+            mobileNo: s.mobileNo,
+            gender: s.gender,
+            status: s.status,
+            admissionDate: s.admissionDate,
+            paidAmount: sub?.paidAmount ?? "0",
+            securityDeposit: sub?.securityDeposit ?? "0",
+            additionalNote: note || null,
+          };
+        });
       }
       case "upcoming-renewals": {
         const today = new Date().toISOString().split("T")[0];

@@ -472,6 +472,98 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  function timeToMinutes(t: string): number | null {
+    if (!/^\d{2}:\d{2}$/.test(t)) return null;
+    const [h, m] = t.split(":").map(Number);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  }
+
+  function calcShiftHours(start: string, end: string): number {
+    const s = timeToMinutes(start)!;
+    let e = timeToMinutes(end)!;
+    if (e <= s) e += 24 * 60;
+    return Math.round(((e - s) / 60) * 100) / 100;
+  }
+
+  app.post("/api/shifts", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const { libraryId, name, startTime, endTime, description } = req.body || {};
+      const targetLib = user.role === "super_admin" ? libraryId : user.libraryId;
+      if (!targetLib) return res.status(400).json({ message: "Library ID required" });
+      if (!name || !startTime || !endTime) return res.status(400).json({ message: "Name, start time and end time are required" });
+      if (timeToMinutes(startTime) === null || timeToMinutes(endTime) === null) {
+        return res.status(400).json({ message: "Invalid time format. Use HH:MM (24h)" });
+      }
+      const totalHours = calcShiftHours(startTime, endTime);
+      if (totalHours <= 0) return res.status(400).json({ message: "Shift duration must be greater than 0" });
+      const created = await storage.createShift({
+        libraryId: targetLib,
+        name,
+        startTime,
+        endTime,
+        totalHours: Math.max(1, Math.round(totalHours)),
+        description: description || null,
+        createdBy: user.username,
+      } as any);
+      res.json(created);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message || "Failed to create shift" });
+    }
+  });
+
+  app.patch("/api/shifts/:id", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const id = parseInt(req.params.id);
+      const { name, startTime, endTime, description } = req.body || {};
+      const updates: any = { modifiedBy: user.username };
+      if (name !== undefined) updates.name = name;
+      if (description !== undefined) updates.description = description;
+      if (startTime !== undefined) {
+        if (timeToMinutes(startTime) === null) return res.status(400).json({ message: "Invalid start time" });
+        updates.startTime = startTime;
+      }
+      if (endTime !== undefined) {
+        if (timeToMinutes(endTime) === null) return res.status(400).json({ message: "Invalid end time" });
+        updates.endTime = endTime;
+      }
+      if (updates.startTime || updates.endTime) {
+        const cur = (await storage.getShiftsByLibrary(user.libraryId || 0)).find(s => s.id === id);
+        const s = updates.startTime ?? cur?.startTime;
+        const e = updates.endTime ?? cur?.endTime;
+        if (s && e) {
+          const hrs = calcShiftHours(s, e);
+          if (hrs <= 0) return res.status(400).json({ message: "Shift duration must be greater than 0" });
+          updates.totalHours = Math.max(1, Math.round(hrs));
+        }
+      }
+      const updated = await storage.updateShift(id, updates);
+      if (!updated) return res.status(404).json({ message: "Shift not found" });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message || "Failed to update shift" });
+    }
+  });
+
+  app.delete("/api/shifts/:id", requireAuth, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const count = await storage.getShiftAllocationCount(id);
+      if (count > 0) {
+        return res.status(400).json({ message: `Cannot delete: ${count} active seat allocation(s) use this shift. Reassign students first.` });
+      }
+      const ok = await storage.deleteShift(id);
+      if (!ok) return res.status(404).json({ message: "Shift not found" });
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message || "Failed to delete shift" });
+    }
+  });
+
   // ================== SEAT ROUTES ==================
   
   app.get("/api/seats/vacant/:libraryId", requireAuth, async (req, res) => {

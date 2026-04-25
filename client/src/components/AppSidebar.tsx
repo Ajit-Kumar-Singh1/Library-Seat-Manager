@@ -60,6 +60,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   "manage-subscriptions": CreditCard,
   "seat-management": Grid3X3,
   "active-shifts": Clock,
+  "manage-shifts": Clock,
   clock: Clock,
   "expense-tracker": Receipt,
   "revenue-tracker": DollarSign,

@@ -34,11 +34,12 @@ export async function seedDatabase() {
     { name: "Manage Students", path: "/manage-students", icon: "manage-students", sortOrder: 4 },
     { name: "Manage Subscriptions", path: "/manage-subscriptions", icon: "manage-subscriptions", sortOrder: 5 },
     { name: "Seat Management", path: "/seat-management", icon: "seat-management", sortOrder: 6 },
-    { name: "Expense Tracker", path: "/expense-tracker", icon: "expense-tracker", sortOrder: 7 },
-    { name: "Revenue Tracker", path: "/revenue-tracker", icon: "revenue-tracker", sortOrder: 8 },
-    { name: "User Management", path: "/user-management", icon: "user-management", sortOrder: 9 },
-    { name: "Library Onboarding", path: "/library-onboarding", icon: "library-onboarding", sortOrder: 10 },
-    { name: "Library Subscriptions", path: "/library-subscriptions", icon: "library-subscriptions", sortOrder: 11 },
+    { name: "Manage Shifts", path: "/manage-shifts", icon: "manage-shifts", sortOrder: 7 },
+    { name: "Expense Tracker", path: "/expense-tracker", icon: "expense-tracker", sortOrder: 8 },
+    { name: "Revenue Tracker", path: "/revenue-tracker", icon: "revenue-tracker", sortOrder: 9 },
+    { name: "User Management", path: "/user-management", icon: "user-management", sortOrder: 10 },
+    { name: "Library Onboarding", path: "/library-onboarding", icon: "library-onboarding", sortOrder: 11 },
+    { name: "Library Subscriptions", path: "/library-subscriptions", icon: "library-subscriptions", sortOrder: 12 },
   ];
 
   for (const item of menuItemsData) {
@@ -64,6 +65,9 @@ export async function seedDatabase() {
         { key: "gender", label: "Gender" },
         { key: "status", label: "Status", type: "status" },
         { key: "admissionDate", label: "Admission Date", type: "date" },
+        { key: "paidAmount", label: "Paid Amount", type: "currency" },
+        { key: "securityDeposit", label: "Security Money", type: "currency" },
+        { key: "additionalNote", label: "Additional Note" },
       ]),
       query: "SELECT * FROM students WHERE library_id = $1",
       description: "View all active and inactive students",

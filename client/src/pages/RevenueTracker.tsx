@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,7 @@ interface LibraryContextProps {
 
 export default function RevenueTracker({ libraryId }: LibraryContextProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [filterYear, setFilterYear] = useState<string>("all");
   const [filterMonth, setFilterMonth] = useState<string>("all");
   const [filterMode, setFilterMode] = useState<string>("all");
 
@@ -56,8 +57,15 @@ export default function RevenueTracker({ libraryId }: LibraryContextProps) {
     enabled: !!libraryId,
   });
 
+  const availableYears = useMemo(() => {
+    if (!payments) return [] as number[];
+    const years = new Set<number>();
+    payments.forEach((p) => years.add(new Date(p.paymentDate).getFullYear()));
+    return Array.from(years).sort((a, b) => b - a);
+  }, [payments]);
+
   const months = [
-    { value: "all", label: "All Time" },
+    { value: "all", label: "All Months" },
     { value: "0", label: "January" },
     { value: "1", label: "February" },
     { value: "2", label: "March" },
@@ -87,6 +95,9 @@ export default function RevenueTracker({ libraryId }: LibraryContextProps) {
       payment.studentId.toLowerCase().includes(searchQuery.toLowerCase());
     
     const paymentDate = new Date(payment.paymentDate);
+    const matchesYear =
+      filterYear === "all" ||
+      paymentDate.getFullYear().toString() === filterYear;
     const matchesMonth = 
       filterMonth === "all" || 
       paymentDate.getMonth().toString() === filterMonth;
@@ -95,7 +106,7 @@ export default function RevenueTracker({ libraryId }: LibraryContextProps) {
       filterMode === "all" || 
       payment.paymentMode === filterMode;
 
-    return matchesSearch && matchesMonth && matchesMode;
+    return matchesSearch && matchesYear && matchesMonth && matchesMode;
   });
 
   const filteredTotal = filteredPayments?.reduce(
@@ -227,9 +238,20 @@ export default function RevenueTracker({ libraryId }: LibraryContextProps) {
                   data-testid="input-search-payment"
                 />
               </div>
+              <Select value={filterYear} onValueChange={setFilterYear}>
+                <SelectTrigger className="w-[140px]" data-testid="select-filter-year">
+                  <Filter className="w-4 h-4 mr-2" />
+                  <SelectValue placeholder="Year" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Years</SelectItem>
+                  {availableYears.map((y) => (
+                    <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={filterMonth} onValueChange={setFilterMonth}>
                 <SelectTrigger className="w-[150px]" data-testid="select-filter-month">
-                  <Filter className="w-4 h-4 mr-2" />
                   <SelectValue placeholder="Month" />
                 </SelectTrigger>
                 <SelectContent>
