@@ -9,6 +9,12 @@ interface AuthUser extends User {
     canWrite: boolean;
     path: string;
   }[];
+  librarySubscription?: {
+    startDate: string | null;
+    endDate: string | null;
+    daysLeft: number | null;
+    isActive: boolean;
+  } | null;
 }
 
 interface LoginCredentials {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, useLocation, Link } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -15,6 +15,8 @@ import {
 import { AppSidebar } from "@/components/AppSidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 import Login from "@/pages/Login";
 import Home from "@/pages/Home";
@@ -144,6 +146,38 @@ function AppContent() {
           onLibraryChange={handleLibraryChange}
         />
         <SidebarInset className="flex flex-col flex-1">
+          {/* GLOBAL LIBRARY-SUBSCRIPTION WARNING BANNER */}
+          {user?.librarySubscription &&
+            user.librarySubscription.daysLeft !== null &&
+            user.librarySubscription.daysLeft <= 7 && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm border-b ${
+                  user.librarySubscription.daysLeft <= 3
+                    ? "bg-destructive/10 text-destructive border-destructive/30"
+                    : "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-500/30"
+                }`}
+                data-testid="banner-library-subscription"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>
+                    Your library subscription
+                    {user.librarySubscription.daysLeft === 0
+                      ? " expires today"
+                      : user.librarySubscription.daysLeft === 1
+                      ? " expires tomorrow"
+                      : ` expires in ${user.librarySubscription.daysLeft} days`}
+                    {user.librarySubscription.endDate
+                      ? ` (${new Date(user.librarySubscription.endDate).toLocaleDateString()})`
+                      : ""}
+                    . After expiry, login will be disabled. Please contact your administrator to extend the trial or renew the subscription.
+                  </span>
+                </div>
+              </div>
+            )}
+          {/* SUPER-ADMIN BANNER FOR EXPIRING LIBRARIES */}
+          <SuperAdminExpiryBanner enabled={isSuperAdmin} />
+
           {/* GLOBAL POPUP – visible on all pages */}
           <Dialog open={showExpiryPopup} onOpenChange={setShowExpiryPopup}>
             <DialogContent className="max-h-[70vh] overflow-y-auto">
@@ -265,6 +299,56 @@ function AppContent() {
         </SidebarInset>
       </div>
     </SidebarProvider>
+  );
+}
+
+interface LibraryRow {
+  id: number;
+  name: string;
+  isActive: boolean;
+  subscriptionEndDate: string | null;
+}
+
+function SuperAdminExpiryBanner({ enabled }: { enabled: boolean }) {
+  const { data: libraries } = useQuery<LibraryRow[]>({
+    queryKey: ["/api/libraries"],
+    enabled,
+  });
+
+  if (!enabled || !libraries) return null;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const expiringSoon = libraries.filter((lib) => {
+    if (!lib.isActive || !lib.subscriptionEndDate) return false;
+    const end = new Date(lib.subscriptionEndDate);
+    const days = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return days >= 0 && days <= 7;
+  });
+
+  if (expiringSoon.length === 0) return null;
+
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm border-b bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-500/30"
+      data-testid="banner-super-admin-expiry"
+    >
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        <span>
+          {expiringSoon.length === 1
+            ? `Library "${expiringSoon[0].name}" subscription is expiring within 7 days.`
+            : `${expiringSoon.length} libraries have subscriptions expiring within 7 days.`}{" "}
+          Extend the trial or renew now.
+        </span>
+      </div>
+      <Link href="/library-subscriptions">
+        <Button size="sm" variant="outline" data-testid="button-banner-manage">
+          Manage
+        </Button>
+      </Link>
+    </div>
   );
 }
 

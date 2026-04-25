@@ -208,6 +208,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "User not found" });
     }
 
+    // For non-super-admin users, enforce library subscription on every request.
+    // If the library went inactive or the subscription expired while the user
+    // was logged in, kill the session immediately.
+    let librarySubscription:
+      | { startDate: string | null; endDate: string | null; daysLeft: number | null; isActive: boolean }
+      | null = null;
+
+    if (user.role !== "super_admin" && user.libraryId) {
+      const library = await storage.getLibrary(user.libraryId);
+      if (library) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        let daysLeft: number | null = null;
+        if (library.subscriptionEndDate) {
+          const end = new Date(library.subscriptionEndDate);
+          daysLeft = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        }
+
+        const expired = daysLeft !== null && daysLeft < 0;
+        if (!library.isActive || expired) {
+          req.session.destroy(() => {});
+          return res.status(401).json({
+            message: !library.isActive
+              ? "Your library is inactive. Please contact the administrator."
+              : `Your library's subscription expired. Please contact the administrator to renew.`,
+          });
+        }
+
+        librarySubscription = {
+          startDate: library.subscriptionStartDate ?? null,
+          endDate: library.subscriptionEndDate ?? null,
+          daysLeft,
+          isActive: library.isActive,
+        };
+      }
+    }
+
     const permissions = await storage.getUserPermissions(user.id);
     const menuItems = await storage.getAllMenuItems();
     
@@ -222,7 +259,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
 
     const { password: _, ...userWithoutPassword } = user;
-    res.json({ ...userWithoutPassword, permissions: permissionData });
+    res.json({ ...userWithoutPassword, permissions: permissionData, librarySubscription });
   });
 
   // ================== MENU ROUTES ==================
