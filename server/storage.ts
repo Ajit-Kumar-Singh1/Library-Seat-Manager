@@ -257,33 +257,73 @@ export class DatabaseStorage implements IStorage {
 
   async getVacantSeatsForShifts(libraryId: number, shiftIds: number[]): Promise<Seat[]> {
     const allSeats = await this.getSeatsByLibrary(libraryId);
-    
+    if (shiftIds.length === 0) return allSeats;
+
+    // Compute time-overlap conflicts so a seat occupied in any time-overlapping
+    // shift (including newly created custom shifts) is excluded.
+    const allShifts = await this.getShiftsByLibrary(libraryId);
+
+    const toMin = (t: string): number | null => {
+      if (!t) return null;
+      const [hh, mm] = t.split(":").map((x) => parseInt(x, 10));
+      if (isNaN(hh) || isNaN(mm)) return null;
+      return hh * 60 + mm;
+    };
+    const toIntervals = (start: string, end: string): Array<[number, number]> => {
+      const s = toMin(start);
+      const e = toMin(end);
+      if (s === null || e === null) return [];
+      if (e > s) return [[s, e]];
+      if (e === s) return [[s, s + 1440]]; // 24h shift
+      return [[s, 1440], [0, e]]; // overnight wrap
+    };
+    const overlaps = (a: Array<[number, number]>, b: Array<[number, number]>): boolean => {
+      for (const [s1, e1] of a) {
+        for (const [s2, e2] of b) {
+          if (s1 < e2 && s2 < e1) return true;
+        }
+      }
+      return false;
+    };
+
+    const shiftIntervals = new Map<number, Array<[number, number]>>();
+    for (const sh of allShifts) {
+      shiftIntervals.set(sh.id, toIntervals(sh.startTime, sh.endTime));
+    }
+
+    // Build set of shift IDs that overlap in time with any requested shift.
+    const requestedIntervals: Array<[number, number]> = [];
+    for (const id of shiftIds) {
+      const iv = shiftIntervals.get(id);
+      if (iv) requestedIntervals.push(...iv);
+    }
+
+    const conflictingShiftIds = new Set<number>(shiftIds);
+    for (const sh of allShifts) {
+      if (conflictingShiftIds.has(sh.id)) continue;
+      const iv = shiftIntervals.get(sh.id) || [];
+      if (overlaps(iv, requestedIntervals)) {
+        conflictingShiftIds.add(sh.id);
+      }
+    }
+
+    const conflictingIds = Array.from(conflictingShiftIds);
+    if (conflictingIds.length === 0) return allSeats;
+
     const occupiedAllocations = await db.select()
       .from(seatAllocations)
       .where(and(
-        inArray(seatAllocations.shiftId, shiftIds),
+        inArray(seatAllocations.shiftId, conflictingIds),
         eq(seatAllocations.status, "occupied"),
         eq(seatAllocations.isActive, true)
       ));
-    
-    const seatOccupancyCount = new Map<number, Set<number>>();
+
+    const occupiedSeatIds = new Set<number>();
     for (const alloc of occupiedAllocations) {
-      if (!seatOccupancyCount.has(alloc.seatId)) {
-        seatOccupancyCount.set(alloc.seatId, new Set());
-      }
-      seatOccupancyCount.get(alloc.seatId)!.add(alloc.shiftId);
+      occupiedSeatIds.add(alloc.seatId);
     }
-    
-    return allSeats.filter(s => {
-      const occupiedShifts = seatOccupancyCount.get(s.id);
-      if (!occupiedShifts) return true;
-      for (const shiftId of shiftIds) {
-        if (occupiedShifts.has(shiftId)) {
-          return false;
-        }
-      }
-      return true;
-    });
+
+    return allSeats.filter((s) => !occupiedSeatIds.has(s.id));
   }
 
   async getSeatGrid(libraryId: number): Promise<{ seats: Seat[]; allocations: SeatAllocation[] }> {
@@ -813,7 +853,11 @@ export class DatabaseStorage implements IStorage {
             studentId: students.studentId,
             studentName: students.studentName,
             mobileNo: students.mobileNo,
+            emailId: students.emailId,
             gender: students.gender,
+            guardianName: students.guardianName,
+            guardianPhone: students.guardianPhone,
+            address: students.address,
             status: students.status,
             admissionDate: students.admissionDate,
             studentNote: students.manualComments,
@@ -828,9 +872,12 @@ export class DatabaseStorage implements IStorage {
         const subs = await db
           .select({
             studentId: subscriptions.studentId,
+            seatId: subscriptions.seatId,
+            shiftIds: subscriptions.shiftIds,
             paidAmount: subscriptions.paidAmount,
             securityDeposit: subscriptions.securityDeposit,
             manualComments: subscriptions.manualComments,
+            planStartDate: subscriptions.planStartDate,
             planEndDate: subscriptions.planEndDate,
           })
           .from(subscriptions)
@@ -848,19 +895,44 @@ export class DatabaseStorage implements IStorage {
           }
         }
 
+        const allSeats = await this.getSeatsByLibrary(libraryId);
+        const seatMap = new Map(allSeats.map((s) => [s.id, s.seatNumber]));
+        const allShifts = await this.getShiftsByLibrary(libraryId);
+        const shiftMap = new Map(allShifts.map((s) => [s.id, s.name]));
+
         return studentRows.map((s) => {
           const sub = latestByStudent.get(s.id);
           const note = [sub?.manualComments, s.studentNote, s.studentDescription]
             .filter((v) => v && String(v).trim() !== "")
             .join(" | ");
+          let shiftNames: string | null = null;
+          if (sub?.shiftIds) {
+            try {
+              const ids: number[] = JSON.parse(sub.shiftIds);
+              shiftNames = ids
+                .map((id) => shiftMap.get(id))
+                .filter((n): n is string => Boolean(n))
+                .join(", ");
+            } catch {
+              shiftNames = null;
+            }
+          }
           return {
             id: s.id,
             studentId: s.studentId,
             studentName: s.studentName,
             mobileNo: s.mobileNo,
+            emailId: s.emailId,
             gender: s.gender,
+            guardianName: s.guardianName,
+            guardianPhone: s.guardianPhone,
+            address: s.address,
             status: s.status,
             admissionDate: s.admissionDate,
+            seatNumber: sub?.seatId ? seatMap.get(sub.seatId) ?? null : null,
+            shifts: shiftNames,
+            planStartDate: sub?.planStartDate ?? null,
+            planEndDate: sub?.planEndDate ?? null,
             paidAmount: sub?.paidAmount ?? "0",
             securityDeposit: sub?.securityDeposit ?? "0",
             additionalNote: note || null,
