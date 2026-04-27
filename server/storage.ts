@@ -950,6 +950,8 @@ export class DatabaseStorage implements IStorage {
           seatNumber: seats.seatNumber,
           planEndDate: subscriptions.planEndDate,
           subscriptionCost: subscriptions.subscriptionCost,
+          paidAmount: subscriptions.paidAmount,
+          securityDeposit: subscriptions.securityDeposit,
         })
           .from(subscriptions)
           .innerJoin(students, eq(subscriptions.studentId, students.id))
@@ -973,6 +975,8 @@ export class DatabaseStorage implements IStorage {
           seatNumber: seats.seatNumber,
           planEndDate: subscriptions.planEndDate,
           subscriptionCost: subscriptions.subscriptionCost,
+          paidAmount: subscriptions.paidAmount,
+          securityDeposit: subscriptions.securityDeposit,
           pendingAmount: subscriptions.pendingAmount,
         })
           .from(subscriptions)

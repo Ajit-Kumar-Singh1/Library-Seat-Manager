@@ -587,32 +587,113 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!libraryId) {
         return res.status(400).json({ message: "Library ID required" });
       }
-      
+
       const library = await storage.getLibrary(libraryId);
       const shifts = await storage.getShiftsByLibrary(libraryId);
       const { seats, allocations } = await storage.getSeatGrid(libraryId);
       const students = await storage.getStudentsByLibrary(libraryId);
-      
-      const allocationsWithDetails = allocations.map(a => {
-        const seat = seats.find(s => s.id === a.seatId);
-        const student = a.studentId ? students.find(s => s.id === a.studentId) : null;
+
+      // Build per-shift time intervals (handles overnight wrap as two segments).
+      const toMin = (t: string): number | null => {
+        if (!t) return null;
+        const [hh, mm] = t.split(":").map((x) => parseInt(x, 10));
+        if (isNaN(hh) || isNaN(mm)) return null;
+        return hh * 60 + mm;
+      };
+      const toIntervals = (
+        start: string,
+        end: string,
+      ): Array<[number, number]> => {
+        const s = toMin(start);
+        const e = toMin(end);
+        if (s === null || e === null) return [];
+        if (e > s) return [[s, e]];
+        if (e === s) return [[s, s + 1440]];
+        return [
+          [s, 1440],
+          [0, e],
+        ];
+      };
+      const overlaps = (
+        a: Array<[number, number]>,
+        b: Array<[number, number]>,
+      ): boolean => {
+        for (const [s1, e1] of a) {
+          for (const [s2, e2] of b) {
+            if (s1 < e2 && s2 < e1) return true;
+          }
+        }
+        return false;
+      };
+
+      const intervalsByShift = new Map<number, Array<[number, number]>>();
+      for (const sh of shifts) {
+        intervalsByShift.set(sh.id, toIntervals(sh.startTime, sh.endTime));
+      }
+
+      // For every shift X, find all OTHER shifts Y whose hours overlap X.
+      const overlapMap = new Map<number, number[]>();
+      for (const x of shifts) {
+        const xi = intervalsByShift.get(x.id) || [];
+        const overlapping: number[] = [];
+        for (const y of shifts) {
+          if (y.id === x.id) continue;
+          const yi = intervalsByShift.get(y.id) || [];
+          if (overlaps(xi, yi)) overlapping.push(y.id);
+        }
+        overlapMap.set(x.id, overlapping);
+      }
+
+      const baseAllocations = allocations.map((a) => {
+        const seat = seats.find((s) => s.id === a.seatId);
+        const student = a.studentId
+          ? students.find((s) => s.id === a.studentId)
+          : null;
         return {
           seatId: a.seatId,
           seatNumber: seat?.seatNumber || 0,
-          status: a.status,
-          gender: a.gender,
+          status: a.status as "vacant" | "occupied" | "blocked",
+          gender: a.gender as string | null,
           studentName: student?.studentName || undefined,
           studentId: student?.studentId || undefined,
           shiftId: a.shiftId,
+          viaOverlap: false,
         };
       });
+
+      // For every real "occupied" allocation in shift X for seat S, add
+      // synthetic occupied entries for every shift Y that overlaps X (only if
+      // Y doesn't already have its own real allocation for S). This makes the
+      // grid show the seat as occupied when filtered by Y, even though Y is
+      // a brand-new custom shift with no rows of its own.
+      const realKey = (shiftId: number, seatId: number) =>
+        `${shiftId}:${seatId}`;
+      const realAllocSet = new Set<string>();
+      for (const a of baseAllocations) {
+        realAllocSet.add(realKey(a.shiftId, a.seatId));
+      }
+
+      const synthetic: typeof baseAllocations = [];
+      for (const a of baseAllocations) {
+        if (a.status !== "occupied") continue;
+        const overlappingShiftIds = overlapMap.get(a.shiftId) || [];
+        for (const otherShiftId of overlappingShiftIds) {
+          if (realAllocSet.has(realKey(otherShiftId, a.seatId))) continue;
+          synthetic.push({
+            ...a,
+            shiftId: otherShiftId,
+            viaOverlap: true,
+          });
+        }
+      }
 
       res.json({
         totalSeats: library?.totalSeats || 0,
         shifts,
-        allocations: allocationsWithDetails,
+        allocations: [...baseAllocations, ...synthetic],
       });
     } catch (error) {
+      console.error("Seat grid error:", error);
       res.status(500).json({ message: "Failed to fetch seat grid" });
     }
   });
